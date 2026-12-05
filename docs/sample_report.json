@@ -1,0 +1,91 @@
+{
+  "check_id": "demo-0001",
+  "status": "done",
+  "paper": {
+    "title": "Attention Patterns in Small Language Models",
+    "authors": ["A. Example", "B. Sample"],
+    "venue": "Journal of Example Studies",
+    "year": 2024,
+    "abstract": "We study attention patterns in small language models and relate them to downstream accuracy."
+  },
+  "summary": {
+    "total": 3,
+    "green": 1,
+    "yellow": 1,
+    "red": 1
+  },
+  "references": [
+    {
+      "id": "ref-1",
+      "raw": "Vaswani, A. et al. Attention is all you need. NeurIPS, 2017.",
+      "title": "Attention Is All You Need",
+      "authors": ["A. Vaswani", "N. Shazeer"],
+      "year": 2017,
+      "doi": null,
+      "verdict": "green",
+      "reason": "Record found in OpenAlex and the abstract supports the claim.",
+      "validation": {
+        "exists": true,
+        "source_database": "openalex",
+        "match_score": 0.97
+      },
+      "citations": [
+        {
+          "marker": "[1]",
+          "sentence": "Transformers rely entirely on self-attention [1].",
+          "section": "Introduction",
+          "page": 1,
+          "closest_passage": "We propose a new network architecture, the Transformer, based solely on attention mechanisms."
+        }
+      ]
+    },
+    {
+      "id": "ref-2",
+      "raw": "Doe, J. Scaling effects in tiny models. Example Press, 2021.",
+      "title": "Scaling effects in tiny models",
+      "authors": ["J. Doe"],
+      "year": 2021,
+      "doi": "10.0000/example.2021.42",
+      "verdict": "yellow",
+      "reason": "Record exists, but the abstract does not mention the reported 12% gain.",
+      "validation": {
+        "exists": true,
+        "source_database": "crossref",
+        "match_score": 0.91
+      },
+      "citations": [
+        {
+          "marker": "[2]",
+          "sentence": "Prior work reports a 12% gain from scaling [2].",
+          "section": "Related work",
+          "page": 2,
+          "closest_passage": "We study how model size affects accuracy on small benchmarks."
+        }
+      ]
+    },
+    {
+      "id": "ref-3",
+      "raw": "Nobody, X. A paper that does not exist. Fake Journal, 2023.",
+      "title": "A paper that does not exist",
+      "authors": ["X. Nobody"],
+      "year": 2023,
+      "doi": null,
+      "verdict": "red",
+      "reason": "No matching record in Crossref, OpenAlex or Semantic Scholar.",
+      "validation": {
+        "exists": false,
+        "source_database": null,
+        "match_score": 0.12
+      },
+      "citations": [
+        {
+          "marker": "[3]",
+          "sentence": "This effect was confirmed in later studies [3].",
+          "section": "Discussion",
+          "page": 5,
+          "closest_passage": null
+        }
+      ]
+    }
+  ]
+}

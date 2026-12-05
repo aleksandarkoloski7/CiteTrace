@@ -1,0 +1,25 @@
+# secrets
+.env
+*.pem
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# node
+node_modules/
+dist/
+
+# uploads and data
+uploads/
+media/
+pgdata/
+*.pdf
+
+# editors / OS
+.idea/
+.vscode/
+.DS_Store

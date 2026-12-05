@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CiteTrace report (GET /api/checks/{id}/report)",
+  "type": "object",
+  "required": ["check_id", "status", "paper", "summary", "references"],
+  "properties": {
+    "check_id": {"type": "string"},
+    "status": {"enum": ["queued", "running", "done", "failed"]},
+    "paper": {
+      "type": "object",
+      "required": ["title", "authors", "abstract"],
+      "properties": {
+        "title": {"type": "string"},
+        "authors": {"type": "array", "items": {"type": "string"}},
+        "venue": {"type": ["string", "null"]},
+        "year": {"type": ["integer", "null"]},
+        "abstract": {"type": "string"}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["total", "green", "yellow", "red"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "green": {"type": "integer", "minimum": 0},
+        "yellow": {"type": "integer", "minimum": 0},
+        "red": {"type": "integer", "minimum": 0}
+      }
+    },
+    "references": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "raw", "verdict", "reason", "validation", "citations"],
+        "properties": {
+          "id": {"type": "string"},
+          "raw": {"type": "string"},
+          "title": {"type": ["string", "null"]},
+          "authors": {"type": "array", "items": {"type": "string"}},
+          "year": {"type": ["integer", "null"]},
+          "doi": {"type": ["string", "null"]},
+          "verdict": {"enum": ["green", "yellow", "red"]},
+          "reason": {"type": "string"},
+          "validation": {
+            "type": "object",
+            "required": ["exists", "source_database", "match_score"],
+            "properties": {
+              "exists": {"type": "boolean"},
+              "source_database": {"type": ["string", "null"]},
+              "match_score": {"type": "number", "minimum": 0, "maximum": 1}
+            }
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["marker", "sentence", "section", "page", "closest_passage"],
+              "properties": {
+                "marker": {"type": "string"},
+                "sentence": {"type": "string"},
+                "section": {"type": "string"},
+                "page": {"type": "integer"},
+                "closest_passage": {"type": ["string", "null"]}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
