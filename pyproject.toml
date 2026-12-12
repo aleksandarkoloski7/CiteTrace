@@ -1,0 +1,19 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# pipeline/contract.py is the shared contract: changing it (even its formatting) needs the
+# whole team's approval, so it is kept out of ruff until the team decides otherwise.
+extend-exclude = ["backend/checks/migrations", "pipeline/contract.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "DJ", "S", "RUF"]
+ignore = [
+    "RUF012",  # Django/DRF class attributes (Meta, parser_classes, ...) are mutable by design
+    "DJ001",   # nullable text is deliberate: the contract distinguishes None from ""
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106", "S108"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["checks", "config", "pipeline"]

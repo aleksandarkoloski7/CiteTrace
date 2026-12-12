@@ -1,4 +1,5 @@
 """Starter test: the repo layout exists and the sample report matches the contract."""
+
 import json
 from pathlib import Path
 
