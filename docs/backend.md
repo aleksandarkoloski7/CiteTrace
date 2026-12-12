@@ -13,6 +13,7 @@ pipeline steps are **stubs that play back [`sample_report.json`](sample_report.j
 - [Background jobs](#background-jobs)
 - [Configuration](#configuration)
 - [Tests](#tests)
+- [Handoff for cycles 3, 4 and 5](#handoff-for-cycles-3-4-and-5)
 - [Proposed contract changes](#proposed-contract-changes)
 
 ## Run it
@@ -313,6 +314,125 @@ responses, the CSV, failures and file cleanup, the verdict table, the queue (inc
 generated in code. CI runs everything against a `postgres:16` service, plus ruff, a migration
 check and the Docker build.
 
+## Handoff for cycles 3, 4 and 5
+
+Everyone starts the same way:
+
+```bash
+cp .env.example .env    # set POSTGRES_PASSWORD and DJANGO_SECRET_KEY (see the comments in the file)
+docker compose up -d --build db backend worker
+scripts/smoke_test.sh   # must end with "OK: ..."
+```
+
+`.env.example` says, for every variable, which cycle needs it, whether it's required, and
+where the value comes from. Real values go only in your own `.env`, which is never committed.
+
+### Cycle 3: Frontend
+
+- **API base URL:** `http://localhost:8000/api`. All four endpoints from `contract.md` are under it.
+  The upload response already includes absolute `status_url` and `report_url`.
+- **API docs:** Swagger UI at <http://localhost:8000/api/docs/>, OpenAPI JSON at `/api/schema/`.
+  You can generate TypeScript types from it, e.g. `npx openapi-typescript http://localhost:8000/api/schema/?format=json`.
+- **CORS:** `CORS_ALLOWED_ORIGINS` (default `http://localhost:5173`, the Vite dev server). If
+  Vite runs on another port, or the app is deployed, add the origin there and restart the backend.
+  Alternatively, proxy `/api` through Vite (`server.proxy`), which avoids CORS completely.
+- **Seeing progress move:** set `STUB_STEP_DELAY=0.5` in `.env`, then run
+  `docker compose up -d backend worker`. A check then takes about 4 seconds (7 stub calls) and goes through
+  `queued` → `running` (extract → link → validate → check) → `done`. Poll
+  `GET /api/checks/{id}` about once a second and stop at `done` or `failed`.
+- **Errors:** always `{"error": {"code": "...", "message": "..."}}`. The `message` is safe to
+  show to users. Codes worth handling: `invalid_pdf` / `invalid_request` (400),
+  `file_too_large` (413), `throttled` (429), `check_not_found` (404), `report_not_ready` (409).
+  A failed check is not an HTTP error: the status is 200 with `status: "failed"` and a
+  user-facing `error`.
+- **Field details:** `current_step` is `null` while queued. `latest_lookups` holds at most 5
+  lines, oldest first. The CSV link is `GET /api/checks/{id}/export.csv`; a plain `<a href>` works,
+  because the server sets the filename.
+- **Running the backend without Docker** (e.g. to debug it):
+  `docker compose up -d db`, then in `backend/`:
+  `python manage.py migrate && python manage.py createcachetable`,
+  `python manage.py runserver` and, in a second terminal, `python manage.py run_worker`.
+  Or set `CHECK_RUN_MODE=sync` and skip the worker; the upload request then only returns when
+  the check is finished, so progress won't be visible.
+
+### Cycle 4: Pipeline (references)
+
+- **What to implement:** `extract(pdf_path) -> Paper`, `link(paper) -> list[Citation]` and
+  `validate(reference) -> ValidationResult` in `pipeline/contract.py` (or in modules it calls).
+  Keep the signatures and dataclasses: changing them needs the team's approval.
+- **What the backend needs from you:**
+  - `Paper.references[*].id` values must be unique within a paper.
+  - Every `Citation.reference_id` must be one of those ids. Unknown ids are logged and dropped.
+  - `match_score` must be between 0 and 1.
+  - `source_database` must be `"crossref"`, `"openalex"` or `"semantic_scholar"`, or `None` when
+    not found.
+  - Put the abstract of the matched record in `matched_record["abstract"]`. Cycle 5 checks
+    claims against it, and without it the reference becomes yellow "could not be checked".
+- **Switching to your code:** set `PIPELINE_BACKEND=contract` in `.env`, run
+  `docker compose up -d --build backend worker`, then `scripts/smoke_test.sh path/to/paper.pdf`.
+  Use `PIPELINE_BACKEND=stub` to go back. No backend code changes are needed. Until `check()`
+  exists (cycle 5), a check fails with "The 'check' step is not implemented yet." as soon as
+  some reference has an abstract. If no reference has one, `check()` is never called and the
+  check finishes with yellow "could not be checked" verdicts. Either way your three steps run and
+  their results are stored, and you can see them in the admin (`/admin/`).
+- **Errors the user should see:** raise `PipelineError` with a short message:
+
+  ```python
+  from checks.pipeline.errors import PipelineError
+
+  raise PipelineError("This PDF looks scanned: no text could be extracted.")
+  raise PipelineError("No reference list was found in this PDF.")
+  ```
+
+  The message appears as-is in the status `error`. Any other exception shows a generic message,
+  with the traceback in the worker logs (`docker compose logs -f worker`).
+  `pipeline/` can't import `checks` when it runs outside Django (e.g. in your own unit tests).
+  If that matters, raise your own exception and agree on a mapping with the backend owner.
+  Adding `PipelineError` to the contract is listed below as a possible change.
+- **How lookups show up in `latest_lookups`:** the runner writes one line after each
+  `validate()` call. You don't write them yourself:
+  - found: `"<Database>: <reference title> (found)"`, e.g. `"Crossref: Attention Is All You Need (found)"`
+  - not found: `"Lookup: <reference title> (not found)"`
+
+  `<Database>` comes from `source_database`. The title falls back to the raw reference text.
+  Progress moves once per reference through 40–80%.
+- **Env vars to fill:**
+  - `GROBID_URL`: `http://localhost:8070` on your machine, `http://grobid:8070` from a
+    container. Start GROBID with `docker compose up -d grobid`.
+  - `CROSSREF_MAILTO` and `OPENALEX_MAILTO`: your real email.
+  - `SEMANTIC_SCHOLAR_API_KEY`: optional.
+
+  The backend containers already receive all of `.env`. Note that `validate()` is called once
+  per reference, one after another, so rate limits and timeouts are up to you.
+
+### Cycle 5: Pipeline (claims)
+
+- **How `check()` is called:** once per citation, after all references are validated, as
+  `check(citation, evidence)`. It's called only when the reference was found **and** there is
+  evidence. Otherwise the backend skips it: a not-found reference is red, and a found one
+  without evidence is yellow "could not be checked".
+- **What "evidence" is:** `validation.matched_record["abstract"]`, stripped of whitespace,
+  never empty (`evidence_for()` in `checks/services/verdicts.py`). For better evidence, e.g.
+  full text, have cycle 4 put it in the matched record and change `evidence_for()`. That function
+  is the only place that decides it.
+- **What to return:** `CheckResult(verdict, reason, closest_passage)`. `reason` is shown to
+  users, so write it for them. `closest_passage` should be the sentence from the evidence that
+  best matches the claim, or `None`.
+- **Verdict policy** (`checks/services/verdicts.py`, tests in `backend/tests/test_verdicts.py`):
+  - The reference verdict is green only if every citation is green.
+  - Any yellow, or any `check()` red, makes the reference yellow. A red from `check()` is shown
+    as yellow, because at reference level red means "not found".
+  - With one citation, the reference reason is your `reason`. With several, it's prefixed with
+    the citation that caused it, e.g. `"[2] (Related work, p. 2): ..."`.
+  - To change the policy, change this one file and its table of tests.
+- **AI judge settings:** `AI_JUDGE_ENABLED` (keep `false` until the judge works and is tested)
+  and `LLM_API_KEY` (each person's own key, only in `.env`). Read them with `os.environ` in
+  `pipeline/`. `check()` should work without an LLM when `AI_JUDGE_ENABLED=false`, e.g. with
+  a text-similarity fallback, so CI and other developers don't need a key.
+- **Timing:** `check()` runs once per citation, one after another, inside the worker. Keep each
+  call under a few seconds, or a 50-reference paper will take minutes. Progress moves through
+  80–100% per reference.
+
 ## Proposed contract changes
 
 These are gaps found while building the backend. None of them is applied:
@@ -331,7 +451,10 @@ Each needs the team's approval.
    citation, but the report only shows them per reference. Proposal: add optional
    `verdict` and `reason` to the citation items in `report.schema.json`, so the results page can
    show which sentence is the problem.
-5. **Smaller ones:** the reference `venue` is extracted but missing from the report schema.
+5. **`PipelineError` isn't part of the contract.** It lives in `backend/checks/pipeline/errors.py`,
+   so `pipeline/` code that raises it depends on the backend. Proposal: move it to
+   `pipeline/contract.py`, and have the backend re-export it.
+6. **Smaller ones:** the reference `venue` is extracted but missing from the report schema.
    `contract.md` doesn't say what `current_step` is while queued (the backend sends `null`).
    `pipeline/contract.py` isn't ruff-formatted, so it is excluded from linting until the team
    agrees to reformat it.
