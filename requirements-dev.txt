@@ -1,2 +1,5 @@
+
 pytest>=8.0,<9
+pytest-django==4.14.0
 jsonschema>=4.21
+ruff==0.17.7
