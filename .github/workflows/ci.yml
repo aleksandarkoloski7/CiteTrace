@@ -8,6 +8,29 @@ jobs:
   tests:
     name: tests
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: citetrace
+          POSTGRES_USER: citetrace
+          POSTGRES_PASSWORD: citetrace
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U citetrace -d citetrace"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: citetrace
+      POSTGRES_USER: citetrace
+      POSTGRES_PASSWORD: citetrace
+
     steps:
       - uses: actions/checkout@v4
 
@@ -15,15 +38,35 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: |
+            requirements-dev.txt
+            backend/requirements.txt
 
-      - name: Install dev dependencies
-        run: pip install -r requirements-dev.txt
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt -r backend/requirements.txt
 
-      - name: Run tests
+      - name: Lint (ruff)
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Repo tests
         run: pytest -v
+
+      - name: Backend tests
+        working-directory: backend
+        run: pytest -v
+
+      - name: Migrations are up to date
+        working-directory: backend
+        env:
+          DJANGO_SECRET_KEY: ci-only
+        run: python manage.py makemigrations --check --dry-run
 
       - name: Validate docker-compose.yml
         run: |
           cp .env.example .env
           docker compose config --quiet
+
+      - name: Build backend image
+        run: docker compose build backend
