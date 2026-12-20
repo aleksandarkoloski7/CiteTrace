@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+venv
+.env
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.coverage
+frontend
+backend/media
+backend/staticfiles
+*.pdf

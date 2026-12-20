@@ -29,5 +29,60 @@ services:
       retries: 10
       start_period: 40s
 
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: citetrace-backend
+    env_file:
+      - path: .env
+        required: false
+    environment: &backend-env
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"  # inside the compose network, whatever the host port is
+      MEDIA_ROOT: /data/media
+    command: >-
+      sh -c "python manage.py migrate --noinput
+      && python manage.py createcachetable
+      && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --access-logfile -"
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - uploads:/data/media
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    image: citetrace-backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment: *backend-env
+    command: ["python", "manage.py", "run_worker"]
+    volumes:
+      - uploads:/data/media
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_healthy  # migrations have run
+    # SIGTERM lets the current check finish; give it time before SIGKILL.
+    stop_grace_period: 2m
+
 volumes:
   pgdata:
+  uploads:
